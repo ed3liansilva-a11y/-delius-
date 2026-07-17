@@ -1,0 +1,148 @@
+# SCRIPT DE MONITORAMENTO DE CONEXÕES VPN EM SERVIDOR WINDOWS (CASSIOPEIA)
+# OBJETIVO: Capturar Hostnames fora do padrão 'SJES-PATRIMONIO' de dispositivos
+#          logados via VPN, para identificar equipamentos 'desaparecidos' em teletrabalho.
+# FOCO: Gerar Log em TXT e evitar duplicidade.
+
+# ==============================================================================
+# 1. CONFIGURAÇÕES
+# ==============================================================================
+
+# Caminho para o arquivo de log com os hosts não-padrão detectados
+$LogFile = "C:\MonitoramentoVPN\log_hosts_nao_padrao.log"
+
+# Caminho para o arquivo de histórico que armazena todos os hosts já verificados
+# para evitar repetição (não envie este arquivo, ele é interno do script).
+$HostHistoryFile = "C:\MonitoramentoVPN\hosts_verificados.txt"
+
+# Padrão de Hostname Válido (Regex: Começa com SJES- seguido por 1 ou mais dígitos)
+# Padrao: SJES-NNNNN
+$PadraoHostValido = '^SJES-\d+'
+
+# Cria a pasta de log se não existir
+$LogPath = Split-Path $LogFile
+if (-not (Test-Path $LogPath)) {
+    Write-Host "Criando diretório de log: $LogPath"
+    New-Item -Path $LogPath -ItemType Directory | Out-Null
+}
+
+# ==============================================================================
+# 2. FUNÇÕES DE SUPORTE
+# ==============================================================================
+
+function Get-VPNSessions {
+    # Esta função é a chave. Adapte-a de acordo com o serviço de VPN (RRAS, etc.).
+
+    # **OPÇÃO 1: Para Servidores RRAS (Routing and Remote Access Service) / VPNs baseadas em Windows**
+    # Use 'Get-RemoteAccessConnectionStatistics' se o módulo de Acesso Remoto estiver instalado.
+    try {
+        # O cmdlet retorna: UserName, ClientIPAddress, HostName
+        $Sessions = Get-RemoteAccessConnectionStatistics | Select-Object UserName, HostName
+        
+        # Filtra sessões onde o HostName está preenchido
+        return $Sessions | Where-Object { $_.HostName -ne "" -and $_.HostName -ne $null }
+        
+    } catch {
+        Write-Warning "Get-RemoteAccessConnectionStatistics falhou ou módulo não instalado. Verifique o serviço de VPN. Mensagem: $($_.Exception.Message)"
+        
+        # **OPÇÃO 2: Método Alternativo (Se for Server de Terminal Services/RDS)**
+        # Este método não é ideal para VPN, mas mantém uma alternativa.
+        try {
+            # O comando 'quser' é mais genérico para sessões de usuário no Windows
+            $Sessions = quser /server:$env:COMPUTERNAME | Select-Object -Skip 1 | ForEach-Object {
+                $Line = $_.Trim() -split '\s+'
+                if ($Line.Count -ge 4) {
+                    [PSCustomObject]@{
+                        UserName = $Line[0].Replace('>','')
+                        HostName = $Line[-2]
+                    }
+                }
+            }
+            return $Sessions | Where-Object { $_.HostName -ne "" -and $_.HostName -ne $null }
+            
+        } catch {
+            Write-Error "Ambos os métodos de coleta de sessão falharam. Verifique o serviço de VPN e permissões."
+            return @()
+        }
+    }
+}
+
+function Log-Detection ($UserName, $HostName, $Reason) {
+    # Adiciona a entrada ao arquivo de log (log_hosts_nao_padrao.log)
+    $Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $LogEntry = "$Timestamp | USUARIO: $UserName | HOSTNAME: $HostName | RAZÃO: $Reason"
+    
+    # Grava no log
+    $LogEntry | Out-File -FilePath $LogFile -Append -Encoding UTF8
+    Write-Host "LOG REGISTRADO: $LogEntry"
+}
+
+function Update-HostHistory ($NewHosts) {
+    # Adiciona os novos hosts ao histórico para evitar repetição (hosts_verificados.txt)
+    $NewHosts | Out-File -FilePath $HostHistoryFile -Append -Encoding UTF8
+    Write-Host "Histórico de hosts verificados atualizado."
+}
+
+# ==============================================================================
+# 3. EXECUÇÃO PRINCIPAL
+# ==============================================================================
+
+Write-Host "Iniciando monitoramento em $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')..."
+
+# 3.1. Carregar Histórico de Hosts Verificados (Prevenção de Duplicidade)
+$Verificados = @()
+if (Test-Path $HostHistoryFile) {
+    # Lendo o arquivo e selecionando hosts únicos
+    $Verificados = Get-Content $HostHistoryFile | Select-Object -Unique
+    Write-Host "Carregados $($Verificados.Count) hosts do histórico."
+} else {
+    Write-Host "Arquivo de histórico não encontrado. Será criado ao detectar hosts."
+}
+
+# 3.2. Obter Sessões Ativas
+$ActiveSessions = Get-VPNSessions
+if (-not $ActiveSessions) {
+    Write-Host "Nenhuma sessão de VPN ativa ou falha na coleta. Encerrando."
+    exit
+}
+
+Write-Host "Encontradas $($ActiveSessions.Count) sessões ativas."
+
+# 3.3. Processar, Filtrar e Logar
+$HostsParaAtualizarHistorico = @()
+$TotalHostsNaoPadrao = 0
+
+foreach ($Session in $ActiveSessions) {
+    $UserName = $Session.UserName
+    $HostName = $Session.HostName.ToUpper() # Força para MAIÚSCULAS para comparação
+
+    # 3.3.1. Filtrar pelo Padrão (Excluir SJES-)
+    # Verifica se o HostName NÃO corresponde ao padrão SJES-\d+
+    if (-not ($HostName -match $PadraoHostValido)) {
+        
+        $TotalHostsNaoPadrao++
+        $Reason = "Hostname ($HostName) não segue o padrão $PadraoHostValido"
+
+        # 3.3.2. Verificar se o Host já foi logado (Evitar Duplicidade)
+        if (-not ($Verificados -contains $HostName)) {
+            
+            # 3.3.3. Logar a Detecção
+            Log-Detection -UserName $UserName -HostName $HostName -Reason $Reason
+            
+            # Adicionar o Host para a lista de atualização do histórico
+            $HostsParaAtualizarHistorico += $HostName
+            
+        } else {
+            Write-Host "Hostname não-padrão já verificado e logado: $HostName (Ignorando para evitar duplicidade)."
+        }
+    }
+}
+
+# 3.4. Atualizar o Histórico APENAS se houver novos hosts não-padrão
+if ($HostsParaAtualizarHistorico.Count -gt 0) {
+    Update-HostHistory -NewHosts $HostsParaAtualizarHistorico
+    Write-Host "Total de novos hosts não-padrão logados nesta execução: $($HostsParaAtualizarHistorico.Count)"
+} else {
+    Write-Host "Nenhum novo dispositivo não-padrão para logar nesta execução."
+}
+
+Write-Host "Monitoramento concluído."

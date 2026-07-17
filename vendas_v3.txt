@@ -1,0 +1,66 @@
+            self.cursor.execute("INSERT INTO ItensVenda (VendaID, ProdutoID, Quantidade, PrecoUnitario) VALUES (?, ?, ?, ?)", 
+                                (venda_id, produto_id, quantidade, preco))
+            
+            self.cursor.execute("UPDATE Estoque SET Quantidade = Quantidade - ? WHERE ProdutoID = ?", (quantidade, produto_id))
+        
+        self.conn.commit()
+        
+        messagebox.showinfo("Compra Finalizada", f"Compra finalizada com sucesso! Total: R$ {total:.2f}")
+        self.tree.delete(*self.tree.get_children())
+        self.total_label.config(text="Total: R$ 0.00")
+        self.frame_pagamento.pack_forget()
+        self.canvas.delete("pagamento_texto")
+    
+    def adicionar_manualmente(self):
+        nome = simpledialog.askstring("Adicionar Produto Manualmente", "Nome do Produto:")
+        if nome:
+            preco = simpledialog.askfloat("Adicionar Produto Manualmente", "Preço do Produto:")
+            if preco is not None:
+                quantidade = simpledialog.askinteger("Adicionar Produto Manualmente", "Quantidade do Produto:")
+                if quantidade is not None:
+                    self.tree.insert("", "end", values=(0, nome, preco, quantidade))
+                    self.atualizar_total()
+    
+    def iniciar_venda(self):
+        while True:
+            nome = simpledialog.askstring("Registrar Venda", "Nome ou Código do Produto:")
+            if not nome:
+                break
+            self.cursor.execute("SELECT ID, Nome, Preco FROM Produtos WHERE Nome=? OR ID=?", (nome, nome))
+            produto = self.cursor.fetchone()
+            if produto:
+                quantidade = simpledialog.askinteger("Registrar Venda", "Quantidade do Produto:")
+                if quantidade is not None:
+                    self.tree.insert("", "end", values=(produto[0], produto[1], produto[2], quantidade))
+                    self.atualizar_total()
+            else:
+                messagebox.showwarning("Produto Não Encontrado", "Produto não encontrado no banco de dados.")
+    
+    def ver_relatorio_dia(self):
+        self.exibir_relatorio("dia")
+    
+    def ver_relatorio_semana(self):
+        self.exibir_relatorio("semana")
+    
+    def ver_relatorio_mes(self):
+        self.exibir_relatorio("mês")
+    
+    def ver_relatorio_ano(self):
+        self.exibir_relatorio("ano")
+    
+    def exibir_relatorio(self, periodo):
+        messagebox.showinfo("Relatório de Vendas", f"Exibindo relatório das vendas do {periodo}.")
+    
+    def atualizar_total(self):
+        total = 0.0
+        for item in self.tree.get_children():
+            valores = self.tree.item(item, "values")
+            total += float(valores[2]) * int(valores[3])
+        
+        self.total_label.config(text=f"Total: R$ {total:.2f}")
+
+if __name__ == "__main__":
+    criar_banco_de_dados()
+    root = tk.Tk()
+    app = GrupoJumbo(root)
+    root.mainloop()

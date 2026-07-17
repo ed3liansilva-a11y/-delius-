@@ -1,0 +1,177 @@
+import tkinter as tk
+from tkinter import ttk, messagebox, simpledialog
+from tkinter import PhotoImage
+import sqlite3
+
+def criar_banco_de_dados():
+    conn = sqlite3.connect('estoque_jumbo.db')
+    cursor = conn.cursor()
+
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS Produtos (
+        ID INTEGER PRIMARY KEY,
+        Nome TEXT NOT NULL,
+        Descricao TEXT,
+        Preco REAL NOT NULL,
+        Categoria TEXT
+    )
+    ''')
+
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS Estoque (
+        ProdutoID INTEGER PRIMARY KEY,
+        Quantidade INTEGER NOT NULL,
+        FOREIGN KEY (ProdutoID) REFERENCES Produtos(ID)
+    )
+    ''')
+
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS Vendas (
+        ID INTEGER PRIMARY KEY,
+        Total REAL NOT NULL,
+        FormaPagamento TEXT
+    )
+    ''')
+
+    conn.commit()
+    conn.close()
+
+class GrupoJumbo:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Grupo Jumbo")
+        self.root.geometry("800x600")
+        
+        self.canvas = tk.Canvas(self.root, width=800, height=600)
+        self.canvas.pack(fill='both', expand=True)
+        
+        self.bg_image = PhotoImage(file='jumbo.png')
+        self.bg_image = self.bg_image.subsample(2)  # Subsample para ajustar o tamanho da imagem
+        self.bg_image = self.bg_image.zoom(2)  # Zoom para ajustar o tamanho da imagem
+        self.canvas.create_image(0, 0, image=self.bg_image, anchor='nw')
+        
+        self.tree = ttk.Treeview(self.canvas, columns=("ID", "Nome", "Preço", "Quantidade"), show="headings")
+        self.tree.heading("ID", text="ID")
+        self.tree.heading("Nome", text="Nome")
+        self.tree.heading("Preço", text="Preço")
+        self.tree.heading("Quantidade", text="Quantidade")
+        self.tree.column("ID", width=50)
+        self.tree.column("Nome", width=200)
+        self.tree.column("Preço", width=100)
+        self.tree.column("Quantidade", width=100)
+        self.canvas.create_window(400, 150, window=self.tree)  # Posicionando no canvas
+        
+        self.pagamento_var = tk.StringVar()
+        self.pagamento_var.set("Dinheiro")
+        
+        self.frame_pagamento = tk.Frame(self.canvas, bg="white")
+        self.canvas.create_window(400, 250, window=self.frame_pagamento)  # Posicionando no canvas
+        
+        self.rb_dinheiro = tk.Radiobutton(self.frame_pagamento, text="Dinheiro", variable=self.pagamento_var, value="Dinheiro", bg="white")
+        self.rb_dinheiro.pack(side="top", pady=5)
+        
+        self.rb_credito = tk.Radiobutton(self.frame_pagamento, text="Cartão de Crédito", variable=self.pagamento_var, value="Cartão de Crédito", bg="white")
+        self.rb_credito.pack(side="top", pady=5)
+        
+        self.rb_debito = tk.Radiobutton(self.frame_pagamento, text="Cartão de Débito", variable=self.pagamento_var, value="Cartão de Débito", bg="white")
+        self.rb_debito.pack(side="top", pady=5)
+        
+        self.rb_pix = tk.Radiobutton(self.frame_pagamento, text="Pix", variable=self.pagamento_var, value="Pix", bg="white")
+        self.rb_pix.pack(side="top", pady=5)
+        
+        self.total_label = tk.Label(self.canvas, text="Total: R$ 0.00", font=("Arial", 16), bg="white")
+        self.canvas.create_window(400, 350, window=self.total_label)  # Posicionando no canvas
+        
+        self.btn_finalizar = tk.Button(self.canvas, text="Finalizar Compra", command=self.finalizar_compra)
+        self.canvas.create_window(400, 400, window=self.btn_finalizar)  # Posicionando no canvas
+        
+        self.btn_adicionar_manualmente = tk.Button(self.canvas, text="Adicionar Manualmente", command=self.adicionar_manualmente)
+        self.canvas.create_window(400, 450, window=self.btn_adicionar_manualmente)  # Posicionando no canvas
+        
+        self.btn_ver_relatorio_dia = tk.Button(self.canvas, text="Ver Relatório do Dia", command=self.ver_relatorio_dia)
+        self.canvas.create_window(100, 100, window=self.btn_ver_relatorio_dia)  # Posicionando no canvas
+        
+        self.btn_ver_relatorio_semana = tk.Button(self.canvas, text="Ver Relatório da Semana", command=self.ver_relatorio_semana)
+        self.canvas.create_window(100, 150, window=self.btn_ver_relatorio_semana)  # Posicionando no canvas
+        
+        self.btn_ver_relatorio_mes = tk.Button(self.canvas, text="Ver Relatório do Mês", command=self.ver_relatorio_mes)
+        self.canvas.create_window(100, 200, window=self.btn_ver_relatorio_mes)  # Posicionando no canvas
+        
+        self.btn_ver_relatorio_ano = tk.Button(self.canvas, text="Ver Relatório do Ano", command=self.ver_relatorio_ano)
+        self.canvas.create_window(100, 250, window=self.btn_ver_relatorio_ano)  # Posicionando no canvas
+        
+        self.btn_iniciar_venda = tk.Button(self.canvas, text="Iniciar Venda", command=self.iniciar_venda)
+        self.canvas.create_window(700, 450, window=self.btn_iniciar_venda)  # Posicionando no canvas
+        
+        self.conectar_bd()
+    
+    def conectar_bd(self):
+        self.conn = sqlite3.connect('estoque_jumbo.db')
+        self.cursor = self.conn.cursor()
+    
+    def finalizar_compra(self):
+        total = 0.0
+        for item in self.tree.get_children():
+            valores = self.tree.item(item, "values")
+            total += float(valores[2]) * int(valores[3])
+        
+        pagamento = self.pagamento_var.get()
+        
+        self.cursor.execute("INSERT INTO Vendas (Total, FormaPagamento) VALUES (?, ?)", (total, pagamento))
+        venda_id = self.cursor.lastrowid
+        
+        for item in self.tree.get_children():
+            valores = self.tree.item(item, "values")
+            produto_id = valores[0]
+            quantidade = valores[3]
+            preco = valores[2]
+            
+            self.cursor.execute("INSERT INTO ItensVenda (VendaID, ProdutoID, Quantidade, PrecoUnitario) VALUES (?, ?, ?, ?)", 
+                                (venda_id, produto_id, quantidade, preco))
+            
+            self.cursor.execute("UPDATE Estoque SET Quantidade = Quantidade - ? WHERE ProdutoID = ?", (quantidade, produto_id))
+        
+        self.conn.commit()
+        
+        messagebox.showinfo("Compra Finalizada", f"Compra finalizada com sucesso! Total: R$ {total:.2f}")
+        self.tree.delete(*self.tree.get_children())
+        self.total_label.config(text="Total: R$ 0.00")
+    
+    def adicionar_manualmente(self):
+        nome = simpledialog.askstring("Adicionar Produto Manualmente", "Nome do Produto:")
+        if nome:
+            preco = simpledialog.askfloat("Adicionar Produto Manualmente", "Preço do Produto:")
+            if preco is not None:
+                quantidade = simpledialog.askinteger("Adicionar Produto Manualmente", "Quantidade do Produto:")
+                if quantidade is not None:
+                    self.tree.insert("", "end", values=(0, nome, preco, quantidade))
+                    self.atualizar_total()
+    
+    def ver_relatorio_dia(self):
+        pass
+    
+    def ver_relatorio_semana(self):
+        pass
+    
+    def ver_relatorio_mes(self):
+        pass
+    
+    def ver_relatorio_ano(self):
+        pass
+    
+    def iniciar_venda(self):
+        pass
+    
+    def atualizar_total(self):
+        total = 0.0
+        for item in self.tree.get_children():
+            valores = self.tree.item(item, "values")
+            total += float(valores[2]) * int(valores[3])
+        
+        self.total_label.config(text=f"Total: R$ {total:.2f}")
+
+if __name__ == "__main__":
+    criar_banco_de_dados()
+    root = tk.Tk()
+    app = GrupoJumbo(root)
+    root.mainloop()

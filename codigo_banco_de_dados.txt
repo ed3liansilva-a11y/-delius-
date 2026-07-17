@@ -1,0 +1,28 @@
+def criar_banco_de_dados():
+    conn = sqlite3.connect('estoque_jumbo.db')
+    cursor = conn.cursor()
+
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS Produtos (
+        ID INTEGER PRIMARY KEY,
+        Nome TEXT NOT NULL,
+        Descricao TEXT,
+        Preco REAL NOT NULL,
+        Categoria TEXT
+    )
+    ''')
+
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS Estoque (
+        ProdutoID INTEGER PRIMARY KEY,
+        Quantidade INTEGER NOT NULL,
+        FOREIGN KEY (ProdutoID) REFERENCES Produtos(ID)
+    )
+    ''')
+
+    conn.commit()
+    conn.close()
+
+if __name__ == "__main__":
+    criar_banco_de_dados()
+    print("Banco de dados criado com sucesso.")
